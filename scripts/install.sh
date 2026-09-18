@@ -8,7 +8,7 @@ SHARED_AUDIO_DIR="/srv/tts-audio"
 SOURCE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_PORT="${TTS_PORT:-16619}"
 MQTT_HOST="${TTS_MQTT_HOST:-192.168.150.156}"
-OWNTONE_VERSION="${TTS_OWNTONE_VERSION:-29.0}"
+OWNTONE_VERSION="${TTS_OWNTONE_VERSION:-29.3}"
 
 detect_server_ip() {
   local ip=""
@@ -23,6 +23,14 @@ detect_server_ip() {
 
 unit_exists() {
   systemctl list-unit-files "$1" 2>/dev/null | awk '{print $1}' | grep -Fxq "$1"
+}
+
+installed_owntone_version() {
+  if command -v owntone >/dev/null 2>&1; then
+    owntone --version 2>/dev/null | awk '{print $2}'
+  elif [[ -x /usr/sbin/owntone ]]; then
+    /usr/sbin/owntone --version 2>/dev/null | awk '{print $2}'
+  fi
 }
 
 SERVER_IP="${TTS_SERVER_IP:-$(detect_server_ip)}"
@@ -115,6 +123,13 @@ if ! unit_exists owntone.service && ! unit_exists forked-daapd.service; then
       install_owntone_from_source
     fi
   fi
+fi
+
+CURRENT_OWNTONE_VERSION="$(installed_owntone_version || true)"
+if [[ "${TTS_UPGRADE_OWNTONE:-0}" == "1" && -n "${CURRENT_OWNTONE_VERSION}" && "${CURRENT_OWNTONE_VERSION}" != "${OWNTONE_VERSION}" ]]; then
+  echo "Aktualisiere OwnTone von ${CURRENT_OWNTONE_VERSION} auf ${OWNTONE_VERSION}."
+  systemctl stop owntone.service >/dev/null 2>&1 || true
+  install_owntone_from_source
 fi
 
 if unit_exists owntone.service; then

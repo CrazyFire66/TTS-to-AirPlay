@@ -82,7 +82,13 @@ TTS_MQTT_HOST=192.168.150.156 TTS_PORT=16619 bash scripts/install.sh
 Wenn OwnTone aus dem Quellcode gebaut werden muss, kann der erste Installationslauf je nach Server einige Minuten dauern. Die verwendete OwnTone-Version kann bei Bedarf gesetzt werden:
 
 ```bash
-TTS_OWNTONE_VERSION=29.0 bash scripts/install.sh
+TTS_OWNTONE_VERSION=29.3 bash scripts/install.sh
+```
+
+Ein bestehendes OwnTone kann gezielt aktualisiert werden, ohne die App-Einstellungen zu überschreiben:
+
+```bash
+TTS_UPGRADE_OWNTONE=1 TTS_OWNTONE_VERSION=29.3 bash scripts/install.sh
 ```
 
 Wenn der Server mehrere Netzwerkkarten hat oder die Web-URL fest gesetzt werden soll:
