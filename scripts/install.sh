@@ -33,6 +33,33 @@ installed_owntone_version() {
   fi
 }
 
+patch_owntone_ios27_user_agent() {
+  local source_dir="$1"
+  node - "${source_dir}" <<'NODE'
+const fs = require('fs');
+const path = require('path');
+const sourceDir = process.argv[2];
+const conffile = path.join(sourceDir, 'src/conffile.c');
+const airplay = path.join(sourceDir, 'src/outputs/airplay.c');
+
+let confText = fs.readFileSync(conffile, 'utf8');
+if (!confText.includes('CFG_STR("user_agent", "AirPlay/999.0.0", CFGF_NONE)')) {
+  confText = confText.replace(
+    'CFG_BOOL("uncompressed_alac", cfg_false, CFGF_NONE),',
+    'CFG_BOOL("uncompressed_alac", cfg_false, CFGF_NONE),\n    // HomePod OS 27 validates the AirPlay User-Agent.\n    CFG_STR("user_agent", "AirPlay/999.0.0", CFGF_NONE),'
+  );
+  fs.writeFileSync(conffile, confText);
+}
+
+let airplayText = fs.readFileSync(airplay, 'utf8');
+airplayText = airplayText.replace(
+  'airplay_user_agent = cfg_getstr(cfg_getsec(cfg, "general"), "user_agent");',
+  'airplay_user_agent = cfg_getstr(cfg_getsec(cfg, "airplay_shared"), "user_agent");'
+);
+fs.writeFileSync(airplay, airplayText);
+NODE
+}
+
 SERVER_IP="${TTS_SERVER_IP:-$(detect_server_ip)}"
 PUBLIC_BASE_URL="${TTS_PUBLIC_BASE_URL:-http://${SERVER_IP}:${APP_PORT}}"
 
@@ -66,6 +93,7 @@ install_owntone_from_source() {
   fi
   tar -xzf "${archive}" -C "${build_root}"
   cd "${source_dir}"
+  patch_owntone_ios27_user_agent "${source_dir}"
   autoreconf -i
   ./configure --prefix=/usr --sysconfdir=/etc --localstatedir=/var --enable-install-user
   make -j"$(nproc)"
@@ -126,8 +154,8 @@ if ! unit_exists owntone.service && ! unit_exists forked-daapd.service; then
 fi
 
 CURRENT_OWNTONE_VERSION="$(installed_owntone_version || true)"
-if [[ "${TTS_UPGRADE_OWNTONE:-0}" == "1" && -n "${CURRENT_OWNTONE_VERSION}" && "${CURRENT_OWNTONE_VERSION}" != "${OWNTONE_VERSION}" ]]; then
-  echo "Aktualisiere OwnTone von ${CURRENT_OWNTONE_VERSION} auf ${OWNTONE_VERSION}."
+if [[ "${TTS_REBUILD_OWNTONE:-0}" == "1" || ( "${TTS_UPGRADE_OWNTONE:-0}" == "1" && -n "${CURRENT_OWNTONE_VERSION}" && "${CURRENT_OWNTONE_VERSION}" != "${OWNTONE_VERSION}" ) ]]; then
+  echo "Baue OwnTone ${OWNTONE_VERSION} neu (installiert: ${CURRENT_OWNTONE_VERSION:-unbekannt})."
   systemctl stop owntone.service >/dev/null 2>&1 || true
   install_owntone_from_source
 fi

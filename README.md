@@ -91,6 +91,12 @@ Ein bestehendes OwnTone kann gezielt aktualisiert werden, ohne die App-Einstellu
 TTS_UPGRADE_OWNTONE=1 TTS_OWNTONE_VERSION=29.3 bash scripts/install.sh
 ```
 
+Für HomePodOS/iOS 27 baut der Installer OwnTone 29.3 mit dem AirPlay-User-Agent-Fix `AirPlay/999.0.0`. Wenn OwnTone 29.3 schon installiert ist und nur dieser Patch neu gebaut werden soll:
+
+```bash
+TTS_REBUILD_OWNTONE=1 TTS_OWNTONE_VERSION=29.3 bash scripts/install.sh
+```
+
 Wenn der Server mehrere Netzwerkkarten hat oder die Web-URL fest gesetzt werden soll:
 
 ```bash
