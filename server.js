@@ -8,6 +8,7 @@ const fsp = require('fs/promises');
 const path = require('path');
 const { execFile } = require('child_process');
 const { URL } = require('url');
+const { verifyPlayback } = require('./playback-check');
 
 const ROOT = __dirname;
 const CONFIG_PATH = path.join(ROOT, 'config.json');
@@ -920,6 +921,15 @@ async function playTrack(track) {
   return fetchOwnTone(`/api/queue/items/add?${params.toString()}`, { method: 'POST' });
 }
 
+function playbackMessage(label, outputs, playback) {
+  const names = list => list.join(', ');
+  if (playback.error) return `${label} nicht bestätigt: ${playback.error}`;
+  if (playback.ok) return `${label} gespielt: ${names(outputs.map(out => out.name))}`;
+  if (!playback.started) return `${label} nicht gestartet: ${names(playback.failed)}`;
+  return `${label} fehlgeschlagen auf: ${names(playback.failed)}` +
+    (playback.playing.length ? ` (gespielt: ${names(playback.playing)})` : '');
+}
+
 async function say(request) {
   const rawText = String(request.text || request.message || request.payload || '').trim();
   const text = rawText ? sanitizeText(rawText) : '';
@@ -931,9 +941,14 @@ async function say(request) {
   await cleanupAudioFiles();
   const track = await findTrack(generated);
   const queue = await playTrack(track);
+  const playback = await verifyPlayback(outputs, {
+    getPlayer: () => fetchOwnTone('/api/player'),
+    getOutputs
+  }).catch(err => ({ ok: false, error: err.message }));
   const entry = {
     type: generated.audioOnly ? 'audio' : 'say',
-    ok: true,
+    ok: playback.ok,
+    playback,
     text,
     outputIds: outputs.map(out => out.id),
     outputNames: outputs.map(out => out.name),
@@ -946,7 +961,7 @@ async function say(request) {
     trackUri: track.uri
   };
   await appendHistory(entry);
-  setStatus(true, `${generated.audioOnly ? 'Audio' : 'Ansage'} gespielt: ${outputs.map(out => out.name).join(', ')}`, entry);
+  setStatus(playback.ok, playbackMessage(generated.audioOnly ? 'Audio' : 'Ansage', outputs, playback), entry);
   return { ...entry, queue };
 }
 
@@ -1081,7 +1096,8 @@ async function getHealthSnapshot() {
   try {
     const outputs = await getOutputs();
     health.owntone = { ok: true, outputs: outputs.length };
-    if (health.status?.ok === false) {
+    // Wiedergabefehler stehen lassen, auch wenn OwnTone erreichbar ist.
+    if (health.status?.ok === false && !health.status.playback) {
       health.status = {
         ok: true,
         message: `Bereit: OwnTone erreichbar (${outputs.length} Ausgänge)`,

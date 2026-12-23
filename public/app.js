@@ -347,8 +347,8 @@ async function play(audioOnly = false) {
     $('sayBtn').disabled = true;
     $('audioOnlyBtn').disabled = true;
     setStatus(audioOnly ? 'Spiele Audio…' : 'Erzeuge und spiele Ansage…');
-    await api('/api/say', { method: 'POST', body: JSON.stringify(payload) });
-    if (!audioOnly) $('text').value = '';
+    const result = await api('/api/say', { method: 'POST', body: JSON.stringify(payload) });
+    if (!audioOnly && result.ok) $('text').value = '';
     await refresh();
   } catch (err) {
     setStatus(err.message, true);
