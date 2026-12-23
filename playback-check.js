@@ -24,4 +24,47 @@ async function verifyPlayback(requested, {
   return { ok: failed.length === 0, started, playing, failed };
 }
 
-module.exports = { verifyPlayback };
+// Wartet, bis nichts mehr abgespielt wird, damit ein zweiter Versuch die
+// Ansage auf den übrigen Lautsprechern nicht abschneidet.
+async function waitUntilIdle({
+  getPlayer,
+  sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
+  now = Date.now,
+  timeoutMs = 120000,
+  intervalMs = 500
+}) {
+  const deadline = now() + timeoutMs;
+  while (now() < deadline) {
+    const player = await getPlayer().catch(() => null);
+    if (player && player.state !== 'play') return;
+    await sleep(intervalMs);
+  }
+}
+
+// Spielt ab und versucht es für ausgefallene Lautsprecher genau einmal erneut.
+// attempt(outputs) wirft, wenn gar nicht gestartet werden konnte.
+async function deliver(outputs, { attempt, waitUntilIdle }) {
+  const run = async targets => {
+    try {
+      return await attempt(targets);
+    } catch (err) {
+      return { ok: false, started: false, playing: [], failed: targets.map(out => out.name), error: err.message };
+    }
+  };
+
+  const first = await run(outputs);
+  // Unbestätigt heißt: vielleicht läuft die Ansage. Dann nicht doppelt abspielen.
+  if (first.ok || first.unverified) return { ...first, attempts: 1 };
+
+  await waitUntilIdle();
+  const second = await run(outputs.filter(out => first.failed.includes(out.name)));
+  return {
+    ...second,
+    started: Boolean(first.started || second.started),
+    playing: [...first.playing, ...(second.playing || [])],
+    failed: second.failed || first.failed,
+    attempts: 2
+  };
+}
+
+module.exports = { verifyPlayback, waitUntilIdle, deliver };

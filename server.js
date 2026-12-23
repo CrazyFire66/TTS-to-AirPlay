@@ -8,7 +8,7 @@ const fsp = require('fs/promises');
 const path = require('path');
 const { execFile } = require('child_process');
 const { URL } = require('url');
-const { verifyPlayback } = require('./playback-check');
+const { verifyPlayback, waitUntilIdle, deliver } = require('./playback-check');
 
 const ROOT = __dirname;
 const CONFIG_PATH = path.join(ROOT, 'config.json');
@@ -923,28 +923,39 @@ async function playTrack(track) {
 
 function playbackMessage(label, outputs, playback) {
   const names = list => list.join(', ');
-  if (playback.error) return `${label} nicht bestätigt: ${playback.error}`;
-  if (playback.ok) return `${label} gespielt: ${names(outputs.map(out => out.name))}`;
-  if (!playback.started) return `${label} nicht gestartet: ${names(playback.failed)}`;
-  return `${label} fehlgeschlagen auf: ${names(playback.failed)}` +
-    (playback.playing.length ? ` (gespielt: ${names(playback.playing)})` : '');
+  if (playback.unverified) return `${label} nicht bestätigt: ${playback.error}`;
+  const retried = playback.attempts > 1;
+  if (playback.ok) {
+    return `${label} gespielt: ${names(outputs.map(out => out.name))}${retried ? ' (im zweiten Versuch)' : ''}`;
+  }
+  const again = retried ? ' auch im zweiten Versuch' : '';
+  const reason = playback.error ? ` - ${playback.error}` : '';
+  if (!playback.started) return `${label}${again} nicht gestartet: ${names(playback.failed)}${reason}`;
+  return `${label}${again} fehlgeschlagen auf: ${names(playback.failed)}` +
+    (playback.playing.length ? ` (gespielt: ${names(playback.playing)})` : '') + reason;
 }
 
 async function say(request) {
   const rawText = String(request.text || request.message || request.payload || '').trim();
   const text = rawText ? sanitizeText(rawText) : '';
-  const outputs = await resolveOutputs(request);
-  await setOutputs(outputs, request);
+  // Ein hängendes OwnTone soll nicht gleich die ganze Ansage kosten.
+  const outputs = await resolveOutputs(request).catch(() => resolveOutputs(request));
   const generated = text
     ? await combineAudioAttachments(await synthesize(text, request), request)
     : await createAudioOnlyPlayback(request);
   await cleanupAudioFiles();
   const track = await findTrack(generated);
-  const queue = await playTrack(track);
-  const playback = await verifyPlayback(outputs, {
-    getPlayer: () => fetchOwnTone('/api/player'),
-    getOutputs
-  }).catch(err => ({ ok: false, error: err.message }));
+  const getPlayer = () => fetchOwnTone('/api/player');
+  let queue = null;
+  const playback = await deliver(outputs, {
+    attempt: async targets => {
+      await setOutputs(targets, request);
+      queue = await playTrack(track);
+      return verifyPlayback(targets, { getPlayer, getOutputs })
+        .catch(err => ({ ok: false, unverified: true, error: err.message }));
+    },
+    waitUntilIdle: () => waitUntilIdle({ getPlayer })
+  });
   const entry = {
     type: generated.audioOnly ? 'audio' : 'say',
     ok: playback.ok,
